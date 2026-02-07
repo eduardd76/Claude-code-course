@@ -1,0 +1,89 @@
+{
+  "hooks": {
+    "PreToolExecution": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if echo \"$TOOL_INPUT\" | grep -qE 'rm -rf /|DROP DATABASE|format c:|:(){ :|:& };:'; then echo 'BLOCKED: Potentially destructive command detected' >&2; exit 1; fi"
+          },
+          {
+            "type": "command",
+            "command": "echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) PRE_BASH tool_input=$(echo $TOOL_INPUT | head -c 200)\" >> ~/.claude/audit.log"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) PRE_WRITE file=$FILE_PATH\" >> ~/.claude/audit.log"
+          }
+        ]
+      }
+    ],
+    "PostToolExecution": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [[ \"$FILE_PATH\" == *.ts ]] || [[ \"$FILE_PATH\" == *.tsx ]] || [[ \"$FILE_PATH\" == *.js ]] || [[ \"$FILE_PATH\" == *.jsx ]]; then npx prettier --write \"$FILE_PATH\" 2>/dev/null; npx eslint --fix \"$FILE_PATH\" 2>/dev/null; fi || true"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [[ \"$FILE_PATH\" == *.py ]]; then python -m black \"$FILE_PATH\" 2>/dev/null; python -m isort \"$FILE_PATH\" 2>/dev/null; fi || true"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"decision\": \"approve\"}'"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Bash(npm test*)",
+      "Bash(npm run*)",
+      "Bash(npx prettier*)",
+      "Bash(npx eslint*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git branch*)",
+      "Bash(git checkout*)",
+      "Bash(ls*)",
+      "Bash(cat*)",
+      "Bash(head*)",
+      "Bash(tail*)",
+      "Bash(wc*)"
+    ],
+    "deny": [
+      "Bash(rm -rf /)*",
+      "Bash(curl*|*sudo*)",
+      "Bash(wget*|*sudo*)",
+      "Bash(chmod 777*)",
+      "Bash(ssh*)",
+      "Bash(scp*)"
+    ]
+  }
+}

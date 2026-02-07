@@ -1,0 +1,98 @@
+# GitHub Actions workflow: AI-powered PR review with Claude Code
+#
+# This workflow automatically reviews pull requests using Claude Code.
+# It posts a review comment with findings on each PR.
+#
+# Setup:
+# 1. Add ANTHROPIC_API_KEY to your repository secrets
+# 2. Copy this file to .github/workflows/claude-review.yml
+# 3. Push to your repository
+
+name: Claude Code PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  claude-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for diff
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Get PR diff
+        id: diff
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD > pr_diff.txt
+          echo "diff_size=$(wc -c < pr_diff.txt)" >> $GITHUB_OUTPUT
+
+      - name: Run Claude Code Review
+        if: steps.diff.outputs.diff_size > 0
+        run: |
+          claude -p "You are reviewing a pull request. Here is the diff:
+
+          $(cat pr_diff.txt)
+
+          Provide a structured code review covering:
+
+          ## Summary
+          Brief description of what this PR does (2-3 sentences).
+
+          ## Review Findings
+
+          ### Critical Issues
+          Issues that MUST be fixed before merging. Include file:line references.
+
+          ### Warnings
+          Issues that SHOULD be fixed. Include file:line references.
+
+          ### Suggestions
+          Nice-to-have improvements. Include file:line references.
+
+          ## Security Check
+          Any security concerns? (Yes/No with details)
+
+          ## Test Coverage
+          Are there adequate tests for the changes? (Yes/No with details)
+
+          ## Overall Assessment
+          APPROVE / REQUEST_CHANGES / COMMENT
+
+          Be specific, reference exact file names and line numbers." \
+            --output-format text \
+            --dangerously-skip-permissions \
+            > review_output.txt
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Post Review Comment
+        if: steps.diff.outputs.diff_size > 0
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const review = fs.readFileSync('review_output.txt', 'utf8');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `## 🤖 Claude Code Review\n\n${review}\n\n---\n*Automated review by Claude Code*`
+            });
